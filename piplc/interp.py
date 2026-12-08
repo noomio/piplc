@@ -3,7 +3,7 @@ import copy
 import math
 
 from . import ast as A
-from .lexer import STError
+from .lexer import STError, spell
 from .stdlib import STD_FBS, Obj, StdFB, lookup_func
 from .types import ELEMENTARY, INT_TYPES, coerce, default
 
@@ -29,6 +29,8 @@ class STArray:
         self.data = data
 
     def offset(self, idx, line):
+        if self.dims is None:
+            raise STError("ARRAY[*] used before it is passed in", line)
         if len(idx) != len(self.dims):
             raise STError("wrong number of array indices", line)
         off = 0
@@ -80,6 +82,10 @@ class Runtime:
                 return self.resolve(self.unit.types[n].type)
             raise STError(f"unknown type {n}", t.line)
         if isinstance(t, A.ArrayType):
+            if any(r is None for r in t.ranges):
+                if not all(r is None for r in t.ranges):
+                    raise STError("ARRAY[*] cannot mix * with fixed ranges", t.line)
+                return ("A", None, self.resolve(t.elem), len(t.ranges))
             dims = [(int(self.const_eval(lo)), int(self.const_eval(hi))) for lo, hi in t.ranges]
             return ("A", dims, self.resolve(t.elem))
         if isinstance(t, A.StructType):
@@ -99,6 +105,8 @@ class Runtime:
             return coerce(desc[1], self.eval(init, scope or self.globals))
         if kind == "A":
             dims, elem = desc[1], desc[2]
+            if dims is None:            # ARRAY[*]: bound to the caller's array on each call
+                return STArray(None, elem, [])
             size = 1
             for lo, hi in dims:
                 size *= hi - lo + 1
@@ -108,6 +116,7 @@ class Runtime:
             return STArray(dims, elem, data)
         if kind == "S":
             o = Obj()
+            o.desc = desc
             for m in desc[1]:
                 self._declare(o, m, scope)
             self._apply_struct_init(o, init, scope)
@@ -128,6 +137,8 @@ class Runtime:
 
     def _declare(self, obj, d, scope):
         desc = self.resolve(d.type)
+        if desc[0] == "A" and desc[1] is None and d.section != "VAR_IN_OUT":
+            raise STError(f"{spell(d.name)}: ARRAY[*] is allowed in VAR_IN_OUT only", d.line)
         obj.types[d.name] = desc
         obj.vars[d.name] = self.make(desc, d.init, scope)
         if d.address:
@@ -394,7 +405,7 @@ class Runtime:
         f = c.func
         # FB instance call
         target = None
-        if isinstance(f, A.Member):
+        if isinstance(f, (A.Member, A.Index)):
             target = self.eval(f, scope)
         elif isinstance(f, A.Name):
             if f.id in scope.vars:
@@ -409,6 +420,8 @@ class Runtime:
         pou = self.unit.pous.get(name)
         if pou is not None and pou.kind == "FUNCTION":
             return self.call_user_func(pou, c, scope)
+        if name in ("LOWER_BOUND", "UPPER_BOUND"):
+            return self.bound(name, c, scope)
         fn, _ = lookup_func(name)
         if fn is None:
             raise STError(f"unknown function {name}", c.line)
@@ -418,6 +431,18 @@ class Runtime:
             return fn(*args)
         except (TypeError, ValueError, IndexError) as ex:
             raise STError(f"{name}: {ex}", c.line)
+
+    def bound(self, name, c, scope):
+        args = list(c.args) + [v for _, v in c.named]
+        if len(args) != 2:
+            raise STError(f"{name} takes 2 arguments (array, dimension)", c.line)
+        arr = self.eval(args[0], scope)
+        dim = self.eval(args[1], scope)
+        if not isinstance(arr, STArray) or arr.dims is None:
+            raise STError(f"{name} needs an array", c.line)
+        if not 1 <= int(dim) <= len(arr.dims):
+            raise STError(f"{name}: the array has {len(arr.dims)} dimension(s), not {dim}", c.line)
+        return arr.dims[int(dim) - 1][0 if name == "LOWER_BOUND" else 1]
 
     def _bind_inputs(self, inst, c, scope):
         """Assign call arguments into an instance. Returns in_out write-back list."""
@@ -447,6 +472,9 @@ class Runtime:
 
     def _finish_call(self, inst, c, scope, writeback):
         for (cont, key), name in writeback:
+            cur = cont.data[key] if isinstance(cont, STArray) else cont.vars[key]
+            if cur is inst.vars[name]:      # an array or structure: changed in place
+                continue
             self._store_ref(cont, key, inst.vars[name])
         for name, target in c.outs:
             if name not in inst.vars:

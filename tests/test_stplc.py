@@ -102,6 +102,43 @@ class Language(unittest.TestCase):
                    p.x := 3; s := p.x * p.y + G; G := G + 1; END_PROGRAM""")
         self.assertEqual(v["S"], 19)
 
+    def test_struct_without_semicolon_and_array_star(self):
+        src = """TYPE Pt :
+                 STRUCT
+                     x : REAL;
+                     on : BOOL;
+                 END_STRUCT
+                 END_TYPE
+                 VAR_GLOBAL CONSTANT N : INT := 3; END_VAR
+                 FUNCTION_BLOCK Sum
+                 VAR_IN_OUT a : ARRAY[*] OF Pt; END_VAR
+                 VAR_OUTPUT s : REAL; lo, hi : DINT; END_VAR
+                 VAR i : DINT; END_VAR
+                 lo := LOWER_BOUND(a, 1); hi := UPPER_BOUND(a, 1); s := 0.0;
+                 FOR i := lo TO hi DO
+                     IF a[i].on THEN s := s + a[i].x; END_IF
+                     a[i].x := a[i].x + 1.0;
+                 END_FOR
+                 END_FUNCTION_BLOCK
+                 PROGRAM Main
+                 VAR pts : ARRAY[1..N] OF Pt; f : Sum; w : WORD := 5; b0, b1 : BOOL; total : REAL;
+                     fs : ARRAY[0..1] OF R_TRIG; k : INT; END_VAR
+                 pts[1].on := TRUE; pts[3].on := w.2;
+                 f(a := pts);
+                 total := f.s;
+                 b0 := w.0; b1 := w.1;
+                 w.1 := TRUE;
+                 FOR k := 0 TO 1 DO fs[k](CLK := pts[k + 1].on); END_FOR
+                 END_PROGRAM"""
+        v = run(src, scans=2)
+        self.assertEqual(v["TOTAL"], 2.0)                   # scan 2: pts[1].x and pts[3].x are 1.0
+        self.assertEqual((v["F"].vars["LO"], v["F"].vars["HI"]), (1, 3))
+        self.assertEqual(v["PTS"].data[1].vars["X"], 2.0)   # changed in place by the FB
+        self.assertEqual((v["B0"], v["B1"], v["W"]), (True, True, 7))
+        self.assertEqual(v["FS"].data[0].vars["Q"], False)  # rising edge on scan 1 only
+        with self.assertRaises(STError):
+            run("PROGRAM Main VAR a : ARRAY[*] OF INT; END_VAR END_PROGRAM")
+
     def test_errors_have_line_numbers(self):
         with self.assertRaises(STError) as cm:
             parse("PROGRAM Main\nVAR a : INT; END_VAR\na := ;\nEND_PROGRAM")
@@ -161,6 +198,13 @@ class Cli(unittest.TestCase):
         r = self.cli("check", *[f"examples/{f}" for f in sorted(os.listdir(os.path.join(ROOT, "examples"))) if f.endswith(".st")])
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("OK", r.stdout)
+
+    def test_fleet_example_paths(self):
+        r = self.cli("run", "examples/genpv_fleet.st", "--sim", "-c", "10ms", "-n", "5",
+                     "-s", "0:aGenRaw[1].iP=1000", "-s", "0:aGenRaw[1].wStatus=3", "-s", "0:aGenRaw[1].uiFreq=5000",
+                     "-s", "0:aGenRaw[1].xCommsOk=TRUE", "-w", "Psum,fbGens.iNumOnline,aGen[1].xOnline")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Psum=100  fbGens.iNumOnline=1  aGen[1].xOnline=TRUE", r.stdout)
 
     def test_counter_run(self):
         r = self.cli("run", "examples/counter.st", "--sim", "-n", "10", "-w", "Count,Done",

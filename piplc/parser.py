@@ -68,10 +68,15 @@ class Parser:
                     line = self.tok.line
                     name = self.ident()
                     self.op(":")
+                    if name in types:
+                        raise STError(f"duplicate TYPE {name}", line)
                     t = self.parse_type()
                     if self.accept_op(":="):
                         self.parse_expr()   # default init for alias: ignored
-                    self.op(";")
+                    if isinstance(t, A.StructType):
+                        self.accept_op(";")     # END_STRUCT; or END_STRUCT
+                    else:
+                        self.op(";")
                     types[name] = A.TypeDecl(name, t, line=line)
                 self.kw("END_TYPE")
             elif self.at_kw("VAR_GLOBAL"):
@@ -132,10 +137,13 @@ class Parser:
             self.op("[")
             ranges = []
             while True:
-                lo = self.parse_expr()
-                self.op("..")
-                hi = self.parse_expr()
-                ranges.append((lo, hi))
+                if self.accept_op("*"):     # ARRAY[*]: variable length (VAR_IN_OUT)
+                    ranges.append(None)
+                else:
+                    lo = self.parse_expr()
+                    self.op("..")
+                    hi = self.parse_expr()
+                    ranges.append((lo, hi))
                 if not self.accept_op(","):
                     break
             self.op("]")
@@ -410,7 +418,7 @@ class Parser:
                     idx.append(self.parse_expr())
                 self.op("]")
                 e = A.Index(e, idx, line=line)
-            elif self.at_op("(") and isinstance(e, (A.Name, A.Member)):
+            elif self.at_op("(") and isinstance(e, (A.Name, A.Member, A.Index)):
                 self.advance()
                 args, named, outs = [], [], []
                 while not self.at_op(")"):

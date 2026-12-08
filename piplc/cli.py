@@ -1,6 +1,7 @@
 """Command line interface: piplc check | run."""
 import argparse
 import json
+import re
 import sys
 import time
 
@@ -42,35 +43,86 @@ def flatten(obj, prefix="", out=None, desc_map=None):
     for name, v in obj.vars.items():
         key = f"{prefix}{name}"
         desc = obj.types.get(name)
+        if name in getattr(obj, "in_out", ()) and not (desc and desc[0] == "E"):
+            continue                    # the caller's own array or structure: shown there
         if isinstance(v, Obj):
             flatten(v, key + ".", out)
         elif isinstance(v, STArray):
-            lo = v.dims[0][0]
-            if len(v.dims) == 1:
-                for i, item in enumerate(v.data):
-                    out[f"{key}[{lo + i}]"] = (item, v.elem[1] if v.elem[0] == "E" else None)
-            else:
-                out[key] = (repr(v), None)
+            if v.dims is None:
+                continue
+            for k, idx in enumerate(_indices(v.dims)):
+                item, ikey = v.data[k], f"{key}[{','.join(map(str, idx))}]"
+                if isinstance(item, Obj):
+                    flatten(item, ikey + ".", out)
+                else:
+                    out[ikey] = (item, v.elem[1] if v.elem[0] == "E" else None)
         else:
             out[key] = (v, desc[1] if desc and desc[0] == "E" else None)
     return out
 
 
+def _indices(dims):
+    out = [[]]
+    for lo, hi in dims:
+        out = [i + [k] for i in out for k in range(lo, hi + 1)]
+    return out
+
+
 def resolve_path(rt, path):
-    """'Main.Timer1.PT' or 'Start' -> (container, key)."""
-    parts = path.upper().split(".")
+    """'Main.Timer1.PT', 'Start' or 'aGen[2].rP_kW' -> (container, key)."""
+    parts = re.findall(r"[^.\[\]]+|\[[^\]]*\]", path.upper().replace(" ", ""))
     progs = rt.programs
-    if parts[0] in progs and len(parts) > 1:
+    if parts and parts[0] in progs and len(parts) > 1:
         obj, parts = progs[parts[0]], parts[1:]
     else:
         obj = next(iter(progs.values()))
-        if parts[0] not in obj.vars and parts[0] in rt.globals.vars:
+        if parts and parts[0] not in obj.vars and parts[0] in rt.globals.vars:
             obj = rt.globals
-    for p in parts[:-1]:
-        obj = obj.vars[p]
-    if parts[-1] not in obj.vars:
+    cont = key = None
+    for p in parts:
+        if cont is not None:
+            obj = cont.data[key] if isinstance(cont, STArray) else cont.vars[key]
+        if p.startswith("["):
+            if not isinstance(obj, STArray):
+                raise STError(f"unknown variable {path}: not an array")
+            try:
+                idx = [int(i) for i in p[1:-1].split(",")]
+            except ValueError:
+                raise STError(f"unknown variable {path}: bad index") from None
+            cont, key = obj, obj.offset(idx, None)
+        else:
+            if not isinstance(obj, Obj) or p not in obj.vars:
+                raise STError(f"unknown variable {path}")
+            cont, key = obj, p
+    if cont is None:
         raise STError(f"unknown variable {path}")
-    return obj, parts[-1]
+    return cont, key
+
+
+def type_text(t):
+    """A declared type as written: INT, ST_GenData, ARRAY[1..64] OF ST_GenData, ARRAY[*] OF REAL."""
+    if isinstance(t, A.ArrayType):
+        def rng(r):
+            if r is None:
+                return "*"
+            lo, hi = r
+            return f"{_expr_text(lo)}..{_expr_text(hi)}"
+        return f"ARRAY[{', '.join(rng(r) for r in t.ranges)}] OF {type_text(t.elem)}"
+    if isinstance(t, A.StructType):
+        return "STRUCT"
+    return spell(getattr(t, "name", "?"))
+
+
+def _expr_text(e):
+    if isinstance(e, A.Lit):
+        return str(e.value)
+    if isinstance(e, A.Name):
+        return spell(e.id)
+    if isinstance(e, A.UnOp) and e.op == "-":
+        return f"-{_expr_text(e.operand)}"
+    if isinstance(e, A.BinOp):
+        return f"{_expr_text(e.left)}{e.op}{_expr_text(e.right)}"
+    return "..."
 
 
 def cmd_check(args):
@@ -79,12 +131,11 @@ def cmd_check(args):
         ret = f" : {spell(p.ret_type.name)}" if p.ret_type is not None and hasattr(p.ret_type, "name") else ""
         print(f"{p.kind} {spell(name)}{ret}  ({len(p.body)} statements)")
         for d in p.vars:
-            tn = getattr(d.type, "name", type(d.type).__name__)
             at = f" AT {d.address}" if d.address else ""
-            print(f"    {d.section:<11} {spell(d.name)}{at} : {spell(tn)}")
+            print(f"    {d.section:<11} {spell(d.name)}{at} : {type_text(d.type)}")
     for d in unit.globals:
         at = f" AT {d.address}" if d.address else ""
-        print(f"VAR_GLOBAL {d.name}{at} : {getattr(d.type, 'name', '?')}")
+        print(f"VAR_GLOBAL {spell(d.name)}{at} : {type_text(d.type)}")
     # instantiate programs to surface type errors too
     rt = Runtime(unit)
     for name, p in unit.pous.items():
@@ -173,6 +224,9 @@ def cmd_run(args):
 
     def snapshot(only_watch=True):
         snap = {}
+        if watch:                                       # VAR_GLOBALs too, when named in -w
+            for k, v in flatten(rt.globals).items():
+                snap[k] = v
         for pname, inst in rt.programs.items():
             for k, v in flatten(inst).items():
                 key = k if len(rt.programs) == 1 else f"{pname}.{k}"
