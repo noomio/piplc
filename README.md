@@ -8,14 +8,16 @@ on a Linux PC or a Raspberry Pi as-is.
     python3 -m piplc check examples/*.st              # parse, list POUs and the %I/%Q I/O map
     python3 -m piplc run examples/timers.st --sim -d 5s -s 0.5s:Start=TRUE -w Start,Motor,Fan
     python3 -m piplc run examples/traffic_light.st -c 50ms          # real-time, Ctrl+C to stop
-    python3 -m unittest discover tests                # 21 tests
+    python3 -m unittest discover tests                # 23 tests
 
 ## run options
     -c/--cycle 100ms      scan cycle time
     -n/--cycles N         stop after N scans      -d/--duration 5s   stop after a time
     --sim                 simulated clock (each scan = exactly one cycle; deterministic tests)
-    -s WHEN:VAR=VALUE     force a variable; WHEN is a scan number (10) or a time (1.5s)
-    -w a,b,Tmr.ET         variables to print (default: all of the program)
+    -s WHEN:VAR=VALUE     force a variable; WHEN is a scan number (10) or a time (1.5s);
+                          VAR can be an element: -s "0:aGenRaw[1].iP=1000"
+    -w a,b,Tmr.ET         variables to print (default: all of the program); globals and
+                          array elements too: -w Psum,aGen[2].rP_kW
     --every               print every scan instead of only changes
     --json                JSON lines output (for piping into other tools)
 
@@ -52,7 +54,10 @@ On a PC, the same files with simulated pins:
 
 ## Supported language
 - Types: BOOL, SINT..LINT, USINT..ULINT, BYTE/WORD/DWORD/LWORD (with wrap-around),
-  REAL/LREAL, TIME (T#1m30s500ms), STRING, ARRAY[a..b, c..d] OF T, STRUCT, type aliases
+  REAL/LREAL, TIME (T#1m30s500ms), STRING, ARRAY[a..b, c..d] OF T (of structures and FBs
+  too, bounds from constants), STRUCT (`END_STRUCT` with or without `;`), type aliases
+- Variable-length `ARRAY[*] OF T` in VAR_IN_OUT (the caller's array, changed in place),
+  with `LOWER_BOUND(a, 1)` / `UPPER_BOUND(a, 1)`
 - Statements: :=, IF/ELSIF/ELSE, CASE (lists, ranges), FOR/BY, WHILE, REPEAT, EXIT,
   CONTINUE, RETURN, FB calls with `IN :=` inputs and `Q =>` outputs
 - VAR, VAR_INPUT, VAR_OUTPUT, VAR_IN_OUT, VAR_TEMP, VAR CONSTANT, VAR_GLOBAL/EXTERNAL,
@@ -72,4 +77,5 @@ SFC/LD/FBD, analog/PWM I/O, Modbus, retain persistence.
     piplc/lexer.py   tokenizer          piplc/parser.py  recursive-descent parser -> AST
     piplc/interp.py  runtime + scan     piplc/stdlib.py  standard FBs and functions
     piplc/cli.py     command line       piplc/io.py      I/O config, GPIO and sim backends
-    examples/        counter, timers, traffic light, tank, pi_motor (+ pi_motor.toml)
+    examples/        counter, timers, traffic light, tank, pi_motor (+ pi_motor.toml),
+                     genpv_fleet (structures, arrays of them, ARRAY[*], WORD bits)

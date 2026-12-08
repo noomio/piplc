@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 class STError(Exception):
     def __init__(self, msg, line=None, col=None):
-        loc = f"line {line}:{col}: " if line is not None else ""
+        loc = (f"line {line}:{col}: " if col is not None else f"line {line}: ") if line is not None else ""
         super().__init__(loc + msg)
         self.line, self.col = line, col
 
