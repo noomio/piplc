@@ -38,6 +38,8 @@ class IOPoint:
         self.debounce_ms = float(cfg.get("debounce_ms", 0))
         self.safe = bool(cfg.get("safe", False))
         self.name = cfg.get("name")           # filled in from the program
+        self.phys = None                      # physical header pin, from the platform
+        self.warning = None
         unknown = set(cfg) - {"pin", "invert", "pull", "debounce_ms", "safe", "name"}
         if unknown:
             raise STError(f"I/O config: {addr} has unknown keys {sorted(unknown)}")
@@ -69,10 +71,20 @@ def load_config(path):
         if p.pin in pins:
             raise STError(f"I/O config: pin {p.pin} used by both {pins[p.pin]} and {p.addr}")
         pins[p.pin] = p.addr
-    unknown = set(cfg) - {"backend", "inputs", "outputs"}
+    unknown = set(cfg) - {"backend", "inputs", "outputs", "platform"}
     if unknown:
         raise STError(f"I/O config: unknown keys {sorted(unknown)}")
-    return cfg.get("backend", "gpio"), points
+    backend = cfg.get("backend")
+    if cfg.get("platform"):
+        from .platform import load_board
+        board = load_board(cfg["platform"])
+        for p in points:
+            p.phys, p.warning = board.check(p.pin)
+            if p.warning and "pull-down impossible" in p.warning and p.pull == "down":
+                raise STError(f"I/O config: {p.addr} asks for pull-down on GPIO{p.pin}, "
+                              "which has a fixed pull-up on this board")
+        backend = backend or board.backend
+    return backend or "gpio", points
 
 
 # ------------------------------------------------------------------ backends --
@@ -158,6 +170,7 @@ class IOManager:
             if desc != ("E", "BOOL"):
                 raise STError(f"{p.addr} ({key}) must be BOOL to map to a GPIO pin")
             p.name = key
+        self.warnings += [p.warning for p in points if p.warning]
         mapped = {p.addr for p in points}
         for addr, (_, key) in sorted(rt.io_map.items()):
             if addr not in mapped and addr[1] in "IQ":
@@ -247,7 +260,8 @@ class IOManager:
             if p.direction == "out":
                 extra.append(f"safe={'TRUE' if p.safe else 'FALSE'}")
             arrow = "<-" if p.direction == "in" else "->"
-            lines.append(f"    {p.addr:<8} {spell(p.name):<12} {arrow} GPIO{p.pin}"
+            where = f"GPIO{p.pin}" + (f" (pin {p.phys})" if p.phys else "")
+            lines.append(f"    {p.addr:<8} {spell(p.name):<12} {arrow} {where:<17}"
                          + (f"  ({', '.join(extra)})" if extra else ""))
         lines += [f"    warning: {w}" for w in self.warnings]
         return "\n".join(lines)

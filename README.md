@@ -6,9 +6,10 @@ on a Linux PC or a Raspberry Pi as-is.
 
 ## Quick start
     python3 -m piplc check examples/*.st              # parse, list POUs and the %I/%Q I/O map
+    python3 -m piplc board pi                         # Raspberry Pi header pinout
     python3 -m piplc run examples/timers.st --sim -d 5s -s 0.5s:Start=TRUE -w Start,Motor,Fan
     python3 -m piplc run examples/traffic_light.st -c 50ms          # real-time, Ctrl+C to stop
-    python3 -m unittest discover tests                # 23 tests
+    python3 -m unittest discover tests                # 24 tests
 
 ## run options
     -c/--cycle 100ms      scan cycle time
@@ -22,11 +23,16 @@ on a Linux PC or a Raspberry Pi as-is.
     --json                JSON lines output (for piping into other tools)
 
 ## Raspberry Pi GPIO
+Board support lives in `platforms/`; the Raspberry Pi (tested on a Pi 4 Model B) is in
+[platforms/pi](platforms/pi/README.md) with its pin map, setup script, systemd service and wiring guide.
+Project direction is in [docs/ROADMAP.md](docs/ROADMAP.md).
+
 Declare I/O in the program with located variables, then map them to pins in a config file:
 
     StartBtn AT %IX0.0 : BOOL;      Motor AT %QX0.0 : BOOL;
 
 ```toml
+platform = "pi"                     # check pins against platforms/pi/board.toml
 backend = "gpio"                    # "sim" = no hardware, for a PC
 [inputs]
 "%IX0.0" = { pin = 17, pull = "up", invert = true, debounce_ms = 20 }
@@ -41,12 +47,12 @@ backend = "gpio"                    # "sim" = no hardware, for a PC
 On the Pi (Raspberry Pi OS already ships gpiozero; otherwise `sudo apt install python3-gpiozero`,
 works on Pi 3, 4 and 5; your user must be in the `gpio` group, which is the default):
 
-    python3 -m piplc iotest --io examples/pi_motor.toml          # wiring check: shows inputs, pulses each output
-    python3 -m piplc run examples/pi_motor.st --io examples/pi_motor.toml -c 10ms --console
+    python3 -m piplc iotest --io platforms/pi/examples/pi_motor.toml          # wiring check: shows inputs, pulses each output
+    python3 -m piplc run platforms/pi/examples/pi_motor.st --io platforms/pi/examples/pi_motor.toml -c 10ms --console
 
 On a PC, the same files with simulated pins:
 
-    python3 -m piplc run examples/pi_motor.st --io examples/pi_motor.toml --backend sim -c 10ms --console
+    python3 -m piplc run platforms/pi/examples/pi_motor.st --io platforms/pi/examples/pi_motor.toml --backend sim -c 10ms --console
     > StopOk=1          (sets an input; on real GPIO this forces it, `unforce StopOk` releases)
     > StartBtn=1
     > show              (all variables)
@@ -77,5 +83,8 @@ SFC/LD/FBD, analog/PWM I/O, Modbus, retain persistence.
     piplc/lexer.py   tokenizer          piplc/parser.py  recursive-descent parser -> AST
     piplc/interp.py  runtime + scan     piplc/stdlib.py  standard FBs and functions
     piplc/cli.py     command line       piplc/io.py      I/O config, GPIO and sim backends
-    examples/        counter, timers, traffic light, tank, pi_motor (+ pi_motor.toml),
+    piplc/platform.py  board definitions from platforms/<name>/board.toml
+    examples/        counter, timers, traffic light, tank,
                      genpv_fleet (structures, arrays of them, ARRAY[*], WORD bits)
+    platforms/pi/    Raspberry Pi board map, install.sh, piplc.service, pi_motor example
+    docs/ROADMAP.md  where the project is going

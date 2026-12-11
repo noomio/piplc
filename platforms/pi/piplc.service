@@ -1,0 +1,22 @@
+# systemd unit for running a piplc program at boot on a Raspberry Pi.
+# install.sh --service fills in @USER@, @DIR@, @PROGRAM@ and @IO@ and copies it to
+# /etc/systemd/system/piplc.service. Logs: journalctl -u piplc -f
+[Unit]
+Description=piplc PLC runtime
+After=multi-user.target
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@DIR@
+ExecStart=/usr/bin/python3 -m piplc run @PROGRAM@ --io @IO@ -c 10ms --quiet
+Restart=on-failure
+RestartSec=2
+# Real-time priority for the scan loop. The Python prototype still has GC pauses;
+# hard timing comes with the Phase 1 Rust core.
+CPUSchedulingPolicy=fifo
+CPUSchedulingPriority=50
+Nice=-10
+
+[Install]
+WantedBy=multi-user.target

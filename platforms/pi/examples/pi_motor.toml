@@ -1,0 +1,14 @@
+# I/O map for pi_motor.st on a Raspberry Pi 4 Model B. Pin numbers are BCM GPIO numbers;
+# the physical header pin is in the comment. `platform = "pi"` checks every pin against
+# platforms/pi/board.toml.
+# Run on the Pi:   python3 -m piplc run platforms/pi/examples/pi_motor.st --io platforms/pi/examples/pi_motor.toml -c 10ms
+# Try it on a PC:  add --backend sim --console, then type StopOk=1, StartBtn=1, StartBtn=0 ...
+platform = "pi"
+
+[inputs]
+"%IX0.0" = { pin = 17, pull = "up", invert = true, debounce_ms = 20 }   # pin 11: Start, NO button to GND
+"%IX0.1" = { pin = 27, pull = "up", invert = true, debounce_ms = 20 }   # pin 13: Stop, NC button to GND
+
+[outputs]
+"%QX0.0" = { pin = 22, safe = false }   # pin 15: Motor relay
+"%QX0.1" = { pin = 23 }                 # pin 16: Run lamp

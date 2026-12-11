@@ -3,7 +3,7 @@
    - Motor output latches on (seal-in), drops on Stop or after 30 s run time
    - Run lamp blinks while the motor is starting (first 2 s), then stays on
    - Counts how many times the motor was started
-   Wiring is in pi_motor.toml. *)
+   Wiring is in pi_motor.toml (Raspberry Pi 4 Model B). *)
 PROGRAM PiMotor
 VAR
     StartBtn  AT %IX0.0 : BOOL;     (* GPIO17, button to GND *)

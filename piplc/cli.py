@@ -331,7 +331,8 @@ def cmd_iotest(args):
     backend = BACKENDS[args.backend or backend_name](points)
     ins = [p for p in points if p.direction == "in"]
     outs = [p for p in points if p.direction == "out"]
-    label = {p.addr: f"{p.addr} (GPIO{p.pin})" for p in points}
+    label = {p.addr: f"{p.addr} (GPIO{p.pin}" + (f", pin {p.phys})" if p.phys else ")")
+             for p in points}
     print(f"I/O test on {backend.name}: {len(ins)} inputs, {len(outs)} outputs. Ctrl+C to stop.")
     last = {}
     try:
@@ -359,6 +360,20 @@ def cmd_iotest(args):
             backend.write(p, p.safe != p.invert)
         backend.close()
     print("done, outputs back to safe state")
+
+
+def cmd_board(args):
+    from .platform import list_platforms, load_board, platforms_dir
+    if not args.name:
+        names = list_platforms()
+        print(f"platforms in {platforms_dir()}: {', '.join(names) or 'none'}")
+        return
+    b = load_board(args.name)
+    print(b.pinout())
+    if b.tested:
+        print(f"tested on: {', '.join(b.tested)}")
+    if b.logic_volts:
+        print(f"logic level {b.logic_volts} V, max {b.max_pin_ma} mA per pin. Never connect 5 V to a GPIO.")
 
 
 def main(argv=None):
@@ -397,6 +412,10 @@ def main(argv=None):
     t.add_argument("-d", "--duration", default="10s")
     t.add_argument("--no-outputs", action="store_true", help="only watch inputs")
     t.set_defaults(fn=cmd_iotest)
+
+    b = sub.add_parser("board", help="list platforms, or show a board's pinout")
+    b.add_argument("name", nargs="?")
+    b.set_defaults(fn=cmd_board)
 
     args = ap.parse_args(argv)
     try:

@@ -16,7 +16,7 @@ try:
 except ImportError:                               # not on this machine
     Device = None
 
-EX = os.path.join(ROOT, "examples")
+EX = os.path.join(ROOT, "platforms", "pi", "examples")
 
 
 def motor_rt():
@@ -35,7 +35,9 @@ def write_cfg(text, ext=".toml"):
 class Config(unittest.TestCase):
     def test_example_config(self):
         backend, points = load_config(os.path.join(EX, "pi_motor.toml"))
-        self.assertEqual(backend, "gpio")
+        self.assertEqual(backend, "gpio")          # from platforms/pi/board.toml
+        self.assertEqual({p.addr: p.phys for p in points},
+                         {"%IX0.0": 11, "%IX0.1": 13, "%QX0.0": 15, "%QX0.1": 16})
         self.assertEqual({p.addr: p.pin for p in points},
                          {"%IX0.0": 17, "%IX0.1": 27, "%QX0.0": 22, "%QX0.1": 23})
 
@@ -54,6 +56,16 @@ class Config(unittest.TestCase):
         for text in bad:
             with self.assertRaises(STError, msg=text):
                 load_config(write_cfg(text))
+
+    def test_platform_pin_checks(self):
+        with self.assertRaises(STError):            # GPIO30 is not on the 40-pin header
+            load_config(write_cfg('platform = "pi"\n[outputs]\n"%QX0.0" = { pin = 30 }'))
+        with self.assertRaises(STError):            # fixed I2C pull-up, pull-down impossible
+            load_config(write_cfg('platform = "pi"\n[inputs]\n"%IX0.0" = { pin = 2, pull = "down" }'))
+        with self.assertRaises(STError):
+            load_config(write_cfg('platform = "nosuchboard"'))
+        _, points = load_config(write_cfg('platform = "pi"\n[outputs]\n"%QX0.0" = { pin = 14 }'))
+        self.assertIn("UART", points[0].warning)    # usable, but warned
 
     def test_address_must_exist_in_program(self):
         rt, _ = motor_rt()

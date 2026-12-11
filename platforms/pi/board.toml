@@ -1,0 +1,40 @@
+# Board definition for the Raspberry Pi 40-pin header.
+# Tested on: Raspberry Pi 4 Model B. The header is the same on Pi 2, 3, 4 and 5.
+# Keys under [gpio] are BCM GPIO numbers; `pin` is the physical header pin.
+# `warn` marks pins with a special function: usable, but piplc prints a warning.
+
+name = "Raspberry Pi 4 Model B"
+tested = ["Raspberry Pi 4 Model B"]
+logic_volts = 3.3
+max_pin_ma = 16          # per pin; keep the total for all pins under about 50 mA
+backend = "gpio"
+
+[gpio]
+"2"  = { pin = 3,  warn = true, note = "I2C1 SDA, fixed 1.8k pull-up to 3.3V (pull-down impossible)" }
+"3"  = { pin = 5,  warn = true, note = "I2C1 SCL, fixed 1.8k pull-up to 3.3V (pull-down impossible)" }
+"4"  = { pin = 7,  note = "GPCLK0, 1-Wire if enabled" }
+"17" = { pin = 11 }
+"27" = { pin = 13 }
+"22" = { pin = 15 }
+"10" = { pin = 19, warn = true, note = "SPI0 MOSI when SPI is enabled" }
+"9"  = { pin = 21, warn = true, note = "SPI0 MISO when SPI is enabled" }
+"11" = { pin = 23, warn = true, note = "SPI0 SCLK when SPI is enabled" }
+"0"  = { pin = 27, warn = true, note = "ID_SD, reserved for HAT ID EEPROM" }
+"5"  = { pin = 29 }
+"6"  = { pin = 31 }
+"13" = { pin = 33, note = "PWM1" }
+"19" = { pin = 35, note = "PWM1, PCM FS" }
+"26" = { pin = 37 }
+"14" = { pin = 8,  warn = true, note = "UART TX, serial console if enabled" }
+"15" = { pin = 10, warn = true, note = "UART RX, serial console if enabled" }
+"18" = { pin = 12, note = "PWM0, PCM CLK" }
+"23" = { pin = 16 }
+"24" = { pin = 18 }
+"25" = { pin = 22 }
+"8"  = { pin = 24, warn = true, note = "SPI0 CE0 when SPI is enabled" }
+"7"  = { pin = 26, warn = true, note = "SPI0 CE1 when SPI is enabled" }
+"1"  = { pin = 28, warn = true, note = "ID_SC, reserved for HAT ID EEPROM" }
+"12" = { pin = 32, note = "PWM0" }
+"16" = { pin = 36 }
+"20" = { pin = 38 }
+"21" = { pin = 40 }
